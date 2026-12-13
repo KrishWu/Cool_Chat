@@ -26,6 +26,12 @@ Firebase Hosting serves (see `firebase.json`).
 Serves the contents of `build` locally, to check a production build
 before it ships.
 
+### `npm test`
+
+Runs the tests once with [Vitest](https://vitest.dev). Firebase is
+replaced by a stand-in, so they need no network or sign-in.
+`npx vitest` runs them in watch mode instead.
+
 ## Deployment
 
 GitHub Actions builds and deploys to Firebase Hosting:
