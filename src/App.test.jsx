@@ -1,5 +1,5 @@
 import { render, screen } from '@testing-library/react';
-import { beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import firebase from 'firebase/compat/app';
 import { useAuthState } from 'react-firebase-hooks/auth';
 import { useCollectionData } from 'react-firebase-hooks/firestore';
@@ -9,7 +9,9 @@ import App from './App';
 // it for a stand-in that only has the pieces App.jsx touches.
 vi.mock('firebase/compat/app', () => {
   const auth = { currentUser: null, signInWithPopup: vi.fn(), signOut: vi.fn() };
-  const messages = { orderBy: vi.fn(() => ({})), add: vi.fn() };
+  // Like a real Firestore query, this one remembers the converter it is given.
+  const query = { withConverter: (converter) => ({ converter }) };
+  const messages = { orderBy: vi.fn(() => query), add: vi.fn() };
   const firestore = { collection: vi.fn(() => messages) };
 
   return {
@@ -29,12 +31,34 @@ vi.mock('react-firebase-hooks/firestore', () => ({ useCollectionData: vi.fn() })
 
 const auth = firebase.auth();
 
+// A Firestore document as the SDK hands it over: the id is on the snapshot,
+// not in the data.
+const doc = (id, data) => ({ id, data: () => data });
+
+// What the messages collection holds. Undefined means "still loading".
+let docs;
+
 beforeEach(() => {
   auth.currentUser = null;
+  docs = undefined;
   useAuthState.mockReturnValue([null]);
-  useCollectionData.mockReturnValue([undefined]);
+  // Like the real hook, read each document through the query's converter
+  // when it has one, and hand back the bare data when it doesn't.
+  useCollectionData.mockImplementation((query) => [
+    docs?.map((d) => (query.converter ? query.converter.fromFirestore(d, {}) : d.data())),
+  ]);
   // jsdom has no layout, so it doesn't implement scrollIntoView.
   Element.prototype.scrollIntoView = vi.fn();
+  vi.spyOn(console, 'error');
+});
+
+// React reports problems such as a list item without a key through
+// console.error, so any test that causes one fails here. This check runs
+// after every test because React only prints each warning once.
+afterEach(() => {
+  const errors = [...console.error.mock.calls];
+  vi.restoreAllMocks();
+  expect(errors).toEqual([]);
 });
 
 test('shows the sign-in button when signed out', () => {
@@ -49,12 +73,10 @@ test('shows the chat room when signed in', () => {
   const me = { uid: 'me', displayName: 'Me' };
   auth.currentUser = me;
   useAuthState.mockReturnValue([me]);
-  useCollectionData.mockReturnValue([
-    [
-      { uid: 'me', text: 'hello there' },
-      { uid: 'someone-else', text: 'hi back', displayName: 'Sam', photoURL: '' },
-    ],
-  ]);
+  docs = [
+    doc('message-1', { uid: 'me', text: 'hello there' }),
+    doc('message-2', { uid: 'someone-else', text: 'hi back', displayName: 'Sam', photoURL: '' }),
+  ];
 
   render(<App />);
 
