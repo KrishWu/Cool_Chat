@@ -7,7 +7,8 @@ Live at [coolchat.krishwu.com](https://coolchat.krishwu.com).
 
 ## Requirements
 
-A current Node.js LTS release: 22.22+, 24.15+ or 26+.
+Node.js 24 (24.15 or newer) or Node.js 26 or newer. Some of the
+dependencies do not support Node.js 22 or 25.
 
 ## Scripts
 
@@ -37,5 +38,7 @@ replaced by a stand-in, so they need no network or sign-in.
 GitHub Actions builds and deploys to Firebase Hosting:
 
 - every push to `main` goes live;
-- every pull request gets its own preview URL, posted as a comment on
-  the pull request.
+- every pull request opened from a branch of this repository gets its
+  own preview URL, posted as a comment on the pull request. A preview
+  expires after 7 days. Pull requests from forks and from Dependabot get
+  no preview.
