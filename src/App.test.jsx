@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import firebase from 'firebase/compat/app';
 import { useAuthState } from 'react-firebase-hooks/auth';
@@ -53,10 +53,18 @@ beforeEach(() => {
 });
 
 // React reports problems such as a list item without a key through
-// console.error, so any test that causes one fails here. This check runs
-// after every test because React only prints each warning once.
+// console.error, so a test that causes one fails here. React prints the
+// missing-key warning only once per test file, so this fails the first test
+// that causes it, not every test that does.
 afterEach(() => {
-  const errors = [...console.error.mock.calls];
+  // Unmount before checking. Vitest runs afterEach hooks in reverse order,
+  // so this one runs before the cleanup in setupTests.js. Without this
+  // line, errors logged while unmounting would be missed, and a failed
+  // check would skip that cleanup and leave this test's DOM in place for
+  // the next test.
+  cleanup();
+  // The spy is missing if beforeEach stopped before creating it.
+  const errors = vi.isMockFunction(console.error) ? [...console.error.mock.calls] : [];
   vi.restoreAllMocks();
   expect(errors).toEqual([]);
 });
