@@ -21,18 +21,41 @@ firebase.initializeApp({
 const auth = firebase.auth();
 const firestore = firebase.firestore();
 
-// Adds each message's Firestore document id to the data read from it, so
-// the list below has a stable React key. This has to be one shared object:
-// Firestore treats a query with a different converter object as a different
-// query. A new converter on every render would make useCollectionData drop
-// its results and subscribe again on every render, in an endless loop, and
-// no messages would ever show.
+// The longest message firestore.rules accepts: it wants fewer than 255
+// characters.
+const MAX_MESSAGE_LENGTH = 254;
+
+// How many messages the chat loads and shows, counting back from the newest.
+const MESSAGE_LIMIT = 100;
+
+// Shown next to a message whose sender has no picture.
+const DEFAULT_AVATAR = "/android-chrome-192x192.png";
+
+// Anyone who is signed in can store a message, and nothing here can be sure
+// what the database let through. React throws when it is handed an object
+// where it expects text, which would blank the page for every visitor, so
+// every field read from a message is forced to text.
+const asText = (value) => (typeof value === "string" ? value : "");
+
+// Turns a stored message into the fields the chat shows, and adds the
+// Firestore document id so the list below has a stable React key. This has
+// to be one shared object: Firestore treats a query with a different
+// converter object as a different query. A new converter on every render
+// would make useCollectionData drop its results and subscribe again on every
+// render, in an endless loop, and no messages would ever show.
 const messageConverter = {
   toFirestore: (message) => message,
-  fromFirestore: (snapshot, options) => ({
-    ...snapshot.data(options),
-    id: snapshot.id,
-  }),
+  fromFirestore: (snapshot, options) => {
+    const data = snapshot.data(options);
+
+    return {
+      id: snapshot.id,
+      uid: asText(data.uid),
+      text: asText(data.text),
+      displayName: asText(data.displayName),
+      photoURL: asText(data.photoURL),
+    };
+  },
 };
 
 function App() {
@@ -73,11 +96,13 @@ function ChatRoom() {
   const messagesRef = firestore.collection("messages");
   const query = messagesRef
     .orderBy("createdAt")
+    .limitToLast(MESSAGE_LIMIT)
     .withConverter(messageConverter);
 
-  const [messages] = useCollectionData(query);
+  const [messages, loading, error] = useCollectionData(query);
 
   const [formValue, setFormValue] = useState("");
+  const [sendFailed, setSendFailed] = useState(false);
 
   useEffect(() => {
     dummy.current?.scrollIntoView({ behavior: "smooth" });
@@ -86,18 +111,32 @@ function ChatRoom() {
   const sendMessage = async (e) => {
     e.preventDefault();
 
+    const text = formValue.trim();
+    if (text === "") return;
+
     const { uid, photoURL, displayName } = auth.currentUser;
 
-    if (formValue !== "") {
+    // Empty the box before the send finishes. The message shows in the feed
+    // straight away, but add() only finishes once the server has answered.
+    // Waiting for that left the text in the box on a slow connection, and
+    // pressing Enter again sent it a second time.
+    setFormValue("");
+    setSendFailed(false);
+
+    try {
       await messagesRef.add({
-        text: formValue,
+        text,
         createdAt: firebase.firestore.FieldValue.serverTimestamp(),
         uid,
         photoURL,
         displayName,
       });
-
-      setFormValue("");
+    } catch {
+      // The server refused the message, and Firestore has taken it back out
+      // of the feed. Say so, and put the text back unless something new has
+      // been typed since.
+      setSendFailed(true);
+      setFormValue((current) => (current === "" ? text : current));
     }
   };
 
@@ -105,8 +144,16 @@ function ChatRoom() {
     <>
       {/* <div className="mainContainer"> */}
       <main>
+        {loading && <p className="status">Loading messages…</p>}
+        {error && (
+          <p className="status error" role="alert">
+            Could not load messages. Reload the page to try again.
+          </p>
+        )}
         {messages &&
-          messages.map((msg) => <ChatMessage key={msg.id} message={msg} />)}
+          messages
+            .filter((msg) => msg.text.trim() !== "")
+            .map((msg) => <ChatMessage key={msg.id} message={msg} />)}
 
         <span ref={dummy}></span>
       </main>
@@ -117,7 +164,13 @@ function ChatRoom() {
           value={formValue}
           onChange={(e) => setFormValue(e.target.value)}
           placeholder="CoolChat"
+          maxLength={MAX_MESSAGE_LENGTH}
         />
+        {sendFailed && (
+          <p className="status error" role="alert">
+            That message was not sent. Please try again.
+          </p>
+        )}
 
         {/* <button type="submit" disabled={!formValue}>🕊️</button> */}
       </form>
@@ -135,10 +188,7 @@ const ReceivedMessage = (props) => {
       <div className={`message ${messageClass}`}>
         <div className="left">
           <img
-            src={
-              photoURL ||
-              "https://api.adorable.io/avatars/23/abott@adorable.png"
-            }
+            src={photoURL || DEFAULT_AVATAR}
             alt="Avatar"
           />
         </div>

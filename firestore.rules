@@ -5,20 +5,42 @@ service cloud.firestore {
     match /{document=**} {
       allow read, write: if false;
     }
-    
+
     match /messages/{docId} {
- 			allow read: if request.auth.uid != null;
+      allow read: if request.auth.uid != null;
       allow create: if canCreateMessage();
     }
-    
-    function canCreateMessage() {
-      let isSignedIn = request.auth.uid != null;
-      let isOwner = request.auth.uid == request.resource.data.uid;
-      let isNotLong = request.resource.data.text.size() < 255;
-      let isNow = request.time == request.resource.data.createdAt;
 
-      return isSignedIn && isOwner && isNotLong && isNow;
+    // A message can only be created, never changed or deleted, so anything
+    // let through here stays in the chat. The app shows text, displayName
+    // and photoURL to every visitor, so each one has to be the kind of
+    // value the app expects.
+    function canCreateMessage() {
+      let message = request.resource.data;
+      let isSignedIn = request.auth.uid != null;
+      let isOwner = request.auth.uid == message.uid;
+      // Only the fields the app writes.
+      let hasOnlyKnownFields = message.keys().hasOnly(
+        ['text', 'createdAt', 'uid', 'photoURL', 'displayName']);
+      // The type check matters: size() also works on a list or a map.
+      let isShortText = message.text is string
+        && message.text.size() > 0
+        && message.text.size() < 255;
+      let isNow = request.time == message.createdAt;
+
+      return isSignedIn
+        && isOwner
+        && hasOnlyKnownFields
+        && isShortText
+        && isNow
+        && isTextOrNothing(message.get('displayName', null), 200)
+        && isTextOrNothing(message.get('photoURL', null), 2000);
     }
-    
+
+    // Firebase leaves a user's name or picture as null when they have none.
+    function isTextOrNothing(value, maxSize) {
+      return value == null || (value is string && value.size() <= maxSize);
+    }
+
   }
 }
