@@ -27,12 +27,24 @@ service cloud.firestore {
         && message.text.size() > 0
         && message.text.size() < 255;
       let isNow = request.time == message.createdAt;
+      // The name and picture have to be the ones on the sender's own
+      // account, so a message cannot be posted under someone else's. This
+      // narrows impersonation but does not end it: Firebase lets any user
+      // rename their own account.
+      let isOwnName = message.get('displayName', null)
+        == request.auth.token.get('name', null);
+      // Firebase documents `name` as part of the token but not `picture`,
+      // so the picture is only compared when the token has one.
+      let isOwnPicture = !('picture' in request.auth.token)
+        || message.get('photoURL', null) == request.auth.token.picture;
 
       return isSignedIn
         && isOwner
         && hasOnlyKnownFields
         && isShortText
         && isNow
+        && isOwnName
+        && isOwnPicture
         && isTextOrNothing(message.get('displayName', null), 200)
         && isTextOrNothing(message.get('photoURL', null), 2000);
     }
