@@ -1,4 +1,6 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import firebase from 'firebase/compat/app';
 import { useAuthState } from 'react-firebase-hooks/auth';
@@ -71,14 +73,25 @@ beforeEach(() => {
   messagesRef.add.mockResolvedValue(undefined);
   // Like the real hook: keep only the newest documents when the query has a
   // limit, read each one through the query's converter when it has one, and
-  // report "loading" until there is either data or an error.
-  useCollectionData.mockImplementation((query) => [
-    docs
-      ?.slice(-(query.limit ?? Infinity))
-      .map((d) => (query.converter ? query.converter.fromFirestore(d, {}) : d.data())),
-    docs === undefined && loadError === undefined,
-    loadError,
-  ]);
+  // report "loading" until there is either data or an error. Also like the
+  // real hook, hand back the same array for as long as the documents and the
+  // query stay the same. App.jsx scrolls the feed when that array changes, so
+  // a new array on every render would scroll on every render and hide a
+  // scroll that is missing.
+  let last = {};
+  useCollectionData.mockImplementation((query) => {
+    if (last.docs !== docs || last.limit !== query.limit || last.converter !== query.converter) {
+      last = {
+        docs,
+        limit: query.limit,
+        converter: query.converter,
+        values: docs
+          ?.slice(-(query.limit ?? Infinity))
+          .map((d) => (query.converter ? query.converter.fromFirestore(d, {}) : d.data())),
+      };
+    }
+    return [last.values, docs === undefined && loadError === undefined, loadError];
+  });
   // jsdom has no layout, so it doesn't implement scrollIntoView.
   Element.prototype.scrollIntoView = vi.fn();
   vi.spyOn(console, 'error');
@@ -194,7 +207,11 @@ test('shows a stand-in picture when a message has none', () => {
 
   render(<App />);
 
-  expect(screen.getByAltText('Avatar')).toHaveAttribute('src', '/android-chrome-192x192.png');
+  const src = screen.getByAltText('Avatar').getAttribute('src');
+  expect(src).toBe('/default-avatar.svg');
+  // The picture has to ship with the app. Files in public/ are served from
+  // the top of the site, so a path with no file behind it is a broken image.
+  expect(existsSync(join(import.meta.dirname, '..', 'public', src))).toBe(true);
 });
 
 test('sends what was typed, without the spaces around it, and clears the box', () => {
@@ -269,4 +286,40 @@ test('keeps what was typed since, when an earlier send is refused', async () => 
 
   expect(await screen.findByRole('alert')).toHaveTextContent('was not sent');
   expect(messageBox()).toHaveValue('second');
+});
+
+test('shows the "not sent" note at the end of the feed, not under the message box', async () => {
+  signIn();
+  docs = [doc('message-1', { uid: 'someone-else', text: 'earlier', displayName: 'Sam', photoURL: '' })];
+  messagesRef.add.mockRejectedValue(new Error('permission-denied'));
+  render(<App />);
+
+  send('hi');
+
+  // The feed has a fixed height and scrolls. A note under the message box
+  // would make the page taller instead and push it down the screen.
+  const note = await screen.findByRole('alert');
+  const feed = screen.getByRole('main');
+  expect(feed).toContainElement(note);
+  expect(
+    screen.getByText('earlier').compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+});
+
+test('scrolls the "not sent" note into view', async () => {
+  signIn();
+  docs = [doc('message-1', { uid: 'someone-else', text: 'earlier', displayName: 'Sam', photoURL: '' })];
+  messagesRef.add.mockRejectedValue(new Error('permission-denied'));
+  render(<App />);
+  const scroll = Element.prototype.scrollIntoView;
+  await waitFor(() => expect(scroll).toHaveBeenCalledTimes(1));
+
+  send('hi');
+
+  // In a full feed the note lands below the last message, out of sight,
+  // unless the feed scrolls to something that comes after it.
+  const note = await screen.findByRole('alert');
+  await waitFor(() => expect(scroll).toHaveBeenCalledTimes(2));
+  const scrolledTo = scroll.mock.contexts.at(-1);
+  expect(note.compareDocumentPosition(scrolledTo) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });

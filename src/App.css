@@ -85,6 +85,12 @@ form {
   color: rgb(190, 30, 30);
 }
 
+/* The feed is a column. This pushes the "not sent" note to the bottom of it,
+   next to the message box, when the messages don't fill the feed. */
+.notSent {
+  margin-top: auto;
+}
+
 body {
   background-color: black;
 }

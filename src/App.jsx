@@ -28,8 +28,9 @@ const MAX_MESSAGE_LENGTH = 254;
 // How many messages the chat loads and shows, counting back from the newest.
 const MESSAGE_LIMIT = 100;
 
-// Shown next to a message whose sender has no picture.
-const DEFAULT_AVATAR = "/android-chrome-192x192.png";
+// Shown next to a message whose sender has no picture. The file is in
+// public/.
+const DEFAULT_AVATAR = "/default-avatar.svg";
 
 // Anyone who is signed in can store a message, and nothing here can be sure
 // what the database let through. React throws when it is handed an object
@@ -104,9 +105,11 @@ function ChatRoom() {
   const [formValue, setFormValue] = useState("");
   const [sendFailed, setSendFailed] = useState(false);
 
+  // Keep the end of the feed in view: when messages change, and when the
+  // "not sent" note appears there.
   useEffect(() => {
     dummy.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages]);
+  }, [messages, sendFailed]);
 
   const sendMessage = async (e) => {
     e.preventDefault();
@@ -154,6 +157,14 @@ function ChatRoom() {
           messages
             .filter((msg) => msg.text.trim() !== "")
             .map((msg) => <ChatMessage key={msg.id} message={msg} />)}
+        {/* This note is in the feed, which has a fixed height and scrolls.
+            Under the message box it made the page taller and pushed it down
+            the screen. */}
+        {sendFailed && (
+          <p className="status error notSent" role="alert">
+            That message was not sent. Please try again.
+          </p>
+        )}
 
         <span ref={dummy}></span>
       </main>
@@ -166,11 +177,6 @@ function ChatRoom() {
           placeholder="CoolChat"
           maxLength={MAX_MESSAGE_LENGTH}
         />
-        {sendFailed && (
-          <p className="status error" role="alert">
-            That message was not sent. Please try again.
-          </p>
-        )}
 
         {/* <button type="submit" disabled={!formValue}>🕊️</button> */}
       </form>
