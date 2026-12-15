@@ -6,6 +6,14 @@ name: Deploy to Firebase Hosting on merge
   push:
     branches:
       - main
+# Deploy one commit at a time. Merges made seconds apart each start a deploy
+# to the live site. Without this they run at the same time, and whichever
+# finishes last stays live, which may not be the newest commit. A deploy that
+# is already running is left to finish. If more than one is waiting, GitHub
+# cancels all but the most recent, so the most recent push is deployed last.
+concurrency:
+  group: firebase-hosting-live
+  cancel-in-progress: false
 jobs:
   build_and_deploy:
     runs-on: ubuntu-latest
