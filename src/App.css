@@ -74,6 +74,23 @@ form {
   margin: 10px 0px;
 }
 
+.status {
+  margin: 10px 0px;
+  text-align: center;
+  font-size: 1.2vw;
+  color: rgb(110, 110, 110);
+}
+
+.error {
+  color: rgb(190, 30, 30);
+}
+
+/* The feed is a column. This pushes the "not sent" note to the bottom of it,
+   next to the message box, when the messages don't fill the feed. */
+.notSent {
+  margin-top: auto;
+}
+
 body {
   background-color: black;
 }
@@ -155,6 +172,10 @@ button {
   .textContent {
     font-size: 20px;
     padding: 5px 10px;
+  }
+
+  .status {
+    font-size: 15px;
   }
 
   .left img {
