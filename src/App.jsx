@@ -21,6 +21,20 @@ firebase.initializeApp({
 const auth = firebase.auth();
 const firestore = firebase.firestore();
 
+// Adds each message's Firestore document id to the data read from it, so
+// the list below has a stable React key. This has to be one shared object:
+// Firestore treats a query with a different converter object as a different
+// query. A new converter on every render would make useCollectionData drop
+// its results and subscribe again on every render, in an endless loop, and
+// no messages would ever show.
+const messageConverter = {
+  toFirestore: (message) => message,
+  fromFirestore: (snapshot, options) => ({
+    ...snapshot.data(options),
+    id: snapshot.id,
+  }),
+};
+
 function App() {
   const [user] = useAuthState(auth);
 
@@ -57,9 +71,11 @@ function SignOut() {
 function ChatRoom() {
   const dummy = useRef();
   const messagesRef = firestore.collection("messages");
-  const query = messagesRef.orderBy("createdAt");
+  const query = messagesRef
+    .orderBy("createdAt")
+    .withConverter(messageConverter);
 
-  const [messages] = useCollectionData(query, { idField: "id" });
+  const [messages] = useCollectionData(query);
 
   const [formValue, setFormValue] = useState("");
 
